@@ -25,6 +25,12 @@ namespace Cybertech { static class Tests {
   Ok("unquoted path",Paths.FromCommand(@"C:\Program Files\My App\app.exe -k x",ex)==@"C:\Program Files\My App\app.exe");
   Ok("quoted path",Paths.FromCommand("\"C:\\a b\\c.exe\" /x",ex)==@"C:\a b\c.exe");
   Ok("systemroot",Paths.FromCommand(@"\SystemRoot\System32\x.exe",ex).EndsWith(@"\System32\x.exe"));
+  Ok("quoted without .exe",Paths.FromCommand("\"C:\\Program Files\\My App\\app\"",ex)==@"C:\Program Files\My App\app.exe");
+  Ok("company in quotes",Signature.Unquote("\"SIA \"\"AVB Disc Soft\"\"\"")=="SIA \"AVB Disc Soft\"");
+  using(var k=Microsoft.Win32.Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\S-1-5-21-1-2-3-1001")) k.SetValue("ProfileImagePath",@"C:\Users\other");
+  Ok("other user's task",Paths.ForUser(@"%LocalAppData%\M\a.exe","S-1-5-21-1-2-3-1001")==@"C:\Users\other\AppData\Local\M\a.exe"); Ok("unknown user",Paths.ForUser(@"%localappdata%\a","S-1-5-21-9")==@"%localappdata%\a");
+  var wt=new ScanItem{Kind="Task",Name="x",Origin=@"Task Scheduler \Microsoft\Windows\Location\Notifications",FilePath=@"C:\w\n.exe",Sig=new SigInfo{Status=SigStatus.Missing}}; Rules.Judge(wt); Ok("windows task advice",Explain.Item(wt).Contains("Leave the task alone"));
+  var me=J(System.Reflection.Assembly.GetExecutingAssembly().Location,U); V("own app",me,Verdict.Review); V("own app tampered",J(me.FilePath,SigStatus.Tampered),Verdict.Suspicious);
   var raw="Active Connections\r\n\r\n  Proto  Local Address  Foreign Address State PID\r\n  TCP    0.0.0.0:135            0.0.0.0:0              ABHÖREN       1096\r\n  TCP    192.168.1.5:50000      8.8.8.8:443            ESTABLISHED     77\r\n  TCP    [fe80::1%12]:49670     [2001:4860:4860::8888]:443 ESTABLISHED 9\r\n  UDP    0.0.0.0:5353           *:*                                    2300\r\n";
   var l=Netstat.Parse(raw); Ok("netstat rows",l.Count==4,""+l.Count); Ok("listening in any language",l[0].Listening&&l[0].Pid==1096); Ok("ipv6 remote",l[2].RemoteIp=="2001:4860:4860::8888"&&l[2].RemotePort==443&&l[2].LocalIp=="fe80::1"); 
   foreach(var x in l) x.Program="p.exe"; var again=Netstat.Parse(Netstat.Format(l)); 

@@ -13,7 +13,7 @@ namespace Cybertech
     static class Brand
     {
         public static string Company = "Cybertech Security", Product = "PC Inspector", Website = "", VideoUrl = "";
-        public const string Version = "1.0.0";
+        public const string Version = "1.0.1";
         public static void Load()
         {
             var f = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "branding.ini");

@@ -47,7 +47,14 @@ On Linux, install `mono-devel` and `binutils-mingw-w64-x86-64`, then run `./buil
 
 ## Why some antivirus engines flag it
 
-When version 1.0.0 was checked on VirusTotal on December 25, 2026, 4 of 67 engines flagged the zip: Bkav Pro, DeepInstinct, Elastic and Tamiza. We believe these are false positives. None of them named a known malware family. The labels were generic, and "MSIL" only means the app is written for .NET.
+We checked version 1.0.1 on VirusTotal on December 25, 2026:
+
+| File | Flagged by | SHA-256 |
+|---|---|---|
+| `CybertechInspector.zip` | 3 of 68 engines | `5700ea64ae3c74f094de78a422cdd2e401dfbb4fc71ce0899787e933afd9971e` |
+| `CybertechInspector.exe` | 6 of 69 engines | `b5f171905a59f74ec24a48f31c8514cb914e7ac4244479e82ce6de48b6588daa` |
+
+The .exe was flagged by Arctic Wolf, DeepInstinct, Microsoft, SecureAge, Tamiza and Trapmine. Microsoft calls it `Trojan:Win32/Wacatac.B!ml`, so Microsoft Defender may block it. The `!ml` ending means a machine learning model made the call. We believe these are false positives, but don't turn off your antivirus to run this app. If yours blocks it, leave it blocked.
 
 The app is new and unsigned, and it does things that malware also does:
 

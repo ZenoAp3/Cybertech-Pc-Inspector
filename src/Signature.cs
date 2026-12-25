@@ -174,12 +174,18 @@ namespace Cybertech
             }
         }
 
+        public static string Unquote(string s)
+        {
+            s = s.Trim(); if (s.Length >= 2 && s[0] == '"' && s[s.Length - 1] == '"') s = s.Substring(1, s.Length - 2);
+            return s.Replace("\"\"", "\"").Trim();
+        }
+
         static string Part(X500DistinguishedName n, string key)
         {
             foreach (var line in n.Decode(X500DistinguishedNameFlags.UseNewLines).Split('\n'))
             {
                 var t = line.Trim();
-                if (t.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)) return t.Substring(key.Length + 1).Trim('"', ' ').Replace("\"\"", "\"");
+                if (t.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)) return Unquote(t.Substring(key.Length + 1));
             }
             return null;
         }

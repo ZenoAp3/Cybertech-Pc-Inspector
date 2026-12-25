@@ -241,13 +241,13 @@ namespace Cybertech
                 var settings = Regex.Match(body, "<Settings>.*?</Settings>", RegexOptions.Singleline).Value;
                 foreach (Match e in Regex.Matches(body, @"<Exec\b.*?</Exec>", RegexOptions.Singleline))
                 {
-                    var cmd = Tag(e.Value, "Command").Trim('"', ' '); var args = Tag(e.Value, "Arguments");
+                    var who = Tag(body, "UserId"); var cmd = Paths.ForUser(Tag(e.Value, "Command").Trim('"', ' '), who); var args = Tag(e.Value, "Arguments");
                     if (cmd.Length == 0) continue;
                     var it = new ScanItem { Kind = "Task", Name = name, Display = name.Substring(name.LastIndexOf('\\') + 1), Command = ("\"" + cmd + "\" " + args).Trim(),
                         FilePath = Paths.FromCommand("\"" + cmd + "\""), StartMode = "On a schedule", Origin = "Task Scheduler " + name };
                     var about = Tag(body, "Description"); if (about.Length > 0 && !about.StartsWith("$(")) it.About = about;
                     it.State = Regex.IsMatch(settings, @"<Enabled>\s*false", RegexOptions.IgnoreCase) ? "Turned off" : "Turned on";
-                    var who = Tag(body, "UserId"); if (who == "S-1-5-18") it.Account = "LocalSystem";
+                    if (who == "S-1-5-18") it.Account = "LocalSystem";
                     res.Add(it);
                 }
             }
@@ -299,6 +299,28 @@ namespace Cybertech
             return p;
         }
 
+        /// <summary>A task can belong to someone else on this PC, so %localappdata% must mean that person's folder, not ours.</summary>
+        public static string ForUser(string cmd, string who)
+        {
+            if (cmd.IndexOf('%') < 0 || string.IsNullOrEmpty(who)) return cmd;
+            try
+            {
+                var sid = who.StartsWith("S-1-") ? who : new System.Security.Principal.NTAccount(who).Translate(typeof(System.Security.Principal.SecurityIdentifier)).Value;
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\" + sid))
+                {
+                    var home = k == null ? null : k.GetValue("ProfileImagePath") as string;
+                    if (string.IsNullOrEmpty(home)) return cmd;
+                    foreach (var v in new[] { new[] { "%localappdata%", @"\AppData\Local" }, new[] { "%appdata%", @"\AppData\Roaming" }, new[] { "%userprofile%", "" } })
+                    {
+                        int i = cmd.IndexOf(v[0], StringComparison.OrdinalIgnoreCase);
+                        if (i >= 0) cmd = cmd.Substring(0, i) + home + v[1] + cmd.Substring(i + v[0].Length);
+                    }
+                }
+            }
+            catch (Exception ex) { Debug.WriteLine(ex); }
+            return cmd;
+        }
+
         /// <summary>Finds the program inside a command line, including unquoted paths with spaces.</summary>
         public static string FromCommand(string cmd) { return FromCommand(cmd, File.Exists); }
         public static string FromCommand(string cmd, Func<string, bool> exists)
@@ -306,7 +328,7 @@ namespace Cybertech
             if (string.IsNullOrEmpty(cmd)) return null;
             cmd = Environment.ExpandEnvironmentVariables(cmd.Trim());
             string p = null;
-            if (cmd.StartsWith("\"")) { int e = cmd.IndexOf('"', 1); p = e > 0 ? cmd.Substring(1, e - 1) : cmd.Substring(1); }
+            if (cmd.StartsWith("\"")) { int e = cmd.IndexOf('"', 1); p = e > 0 ? cmd.Substring(1, e - 1) : cmd.Substring(1); if (p.IndexOf('\\') >= 0 && !exists(p) && exists(p + ".exe")) p += ".exe"; }
             else
             {
                 cmd = Normalise(cmd);
@@ -355,7 +377,7 @@ namespace Cybertech
                 case SigStatus.Distrusted: Add(it, 4, it.Sig.Describe() + "."); break;
                 case SigStatus.Unproven: Add(it, 2, it.Sig.Describe() + ". Anyone can make a certificate with any name on it."); break;
                 case SigStatus.Unsigned: Add(it, 2, it.Sig.Describe() + ". Small developers often skip signing, so this alone doesn't mean it's harmful."); break;
-                case SigStatus.Missing: Add(it, 1, "The file it points to isn't there. This is usually left over from something you uninstalled."); break;
+                case SigStatus.Missing: Add(it, 1, IsWindowsTask(it) ? "This task is listed with Windows' own tasks, but its file isn't on this PC. That's common after Windows updates." : "The file it points to isn't there. This is usually left over from something you uninstalled."); break;
                 case SigStatus.Unreadable: Add(it, 1, "This file couldn't be read, so it hasn't been checked. Restart as administrator and scan again."); break;
             }
             if (it.Sig.Status != SigStatus.Missing)
@@ -378,10 +400,16 @@ namespace Cybertech
             var w = CommandWarning(it.Command);
             if (w != null) Add(it, 4, w);
 
+            // An unsigned copy of this app is expected, but it still asks to be checked and never clears itself.
+            if (it.Sig.Status == SigStatus.Unsigned && IsSelf(it)) { it.Score = 1; it.Reasons.Insert(0, "This is the app you're using now. It isn't code signed, so compare the SHA-256 of the zip you downloaded with the one on the release page."); }
             it.Verdict = it.Score >= 4 ? Verdict.Suspicious : it.Score > 0 ? Verdict.Review : known ? Verdict.Trusted : Verdict.Unfamiliar;
             if (it.Verdict == Verdict.Trusted) it.Reasons.Add(it.Sig.Describe() + ", a publisher on the trusted list.");
             if (it.Verdict == Verdict.Unfamiliar) it.Reasons.Add(it.Sig.Describe() + ". The signature is genuine, but this publisher isn't on the trusted list. If you recognise the name, you can trust it.");
         }
+        public static bool IsWindowsTask(ScanItem it) { return it.Kind == "Task" && (it.Origin ?? "").IndexOf(@"Task Scheduler \Microsoft\Windows\", StringComparison.OrdinalIgnoreCase) == 0; }
+        static readonly string Self = SelfPath();
+        static string SelfPath() { try { return Assembly.GetExecutingAssembly().Location; } catch (Exception) { return ""; } }
+        public static bool IsSelf(ScanItem it) { return Self.Length > 0 && string.Equals(it.FilePath, Self, StringComparison.OrdinalIgnoreCase); }
         static void Add(ScanItem it, int n, string why) { it.Score += n; it.Reasons.Add(why); }
 
         /// <summary>Genuine Windows tools can be told to do harmful things, so the command matters even when the file is signed.</summary>
@@ -469,6 +497,8 @@ namespace Cybertech
         {
             if (it.Verdict == Verdict.Trusted) return "Nothing. It checks out.";
             if (it.Verdict == Verdict.Unfamiliar) return "If you know this company or installed its software, choose Trust publisher. If you don't, search the web for the publisher name first.";
+            if (Rules.IsSelf(it)) return "Compare your download with the SHA-256 on the release page. If it doesn't match, delete it and download it again.";
+            if (it.Sig.Status == SigStatus.Missing && Rules.IsWindowsTask(it)) return "Nothing. Leave the task alone.";
             if (it.Sig.Status == SigStatus.Missing) return "Nothing is running from here. You can ignore it, or remove the leftover entry if you know which program it came from.";
             if (it.Sig.Status == SigStatus.Unreadable) return "Restart this tool as administrator and scan again.";
             if (it.Verdict == Verdict.Review) return "Ask yourself if you installed this. Then send it to SHA Lookup and see what VirusTotal says before you change anything.";
@@ -494,7 +524,7 @@ namespace Cybertech
             }
             b.AppendLine(); b.AppendLine(new string('=', 78)); b.AppendLine("EVERYTHING ELSE THAT WAS CHECKED");
             foreach (var it in r.Items.Where(i => i.Verdict < Verdict.Review))
-                b.AppendLine(Labels.Of(it.Verdict).PadRight(20) + it.Kind.PadRight(9) + it.Title + "  |  " + it.Publisher + "  |  " + it.FilePath);
+                b.AppendLine(Labels.Of(it.Verdict).PadRight(20) + it.Kind.PadRight(9) + it.Title + "  |  " + it.Publisher + "  |  " + it.FilePath + (Regex.IsMatch(it.FilePath ?? "", @"\\(cmd|powershell|pwsh|wscript|cscript|mshta|rundll32)\.exe$", RegexOptions.IgnoreCase) ? "  |  runs: " + it.Command : ""));
             return b.ToString();
         }
         public static string Plain(string s) { return Regex.Replace(Regex.Replace(s, @"(?m)^#{1,2} ", ""), @"(?m)^!\d ", "Verdict: "); }
